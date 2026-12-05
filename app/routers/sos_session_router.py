@@ -6,8 +6,11 @@ survive server restarts while keeping setup zero-config.
 """
 import datetime
 import json
+import math
 import secrets
-from typing import List, Optional
+import time
+import urllib.request
+from typing import Dict, List, Optional, Tuple
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import HTMLResponse
@@ -146,14 +149,168 @@ def end_sos_session(
     if session.active:
         session.active = False
         session.ended_at = datetime.datetime.utcnow()
-        db.commit()
-        db.refresh(session)
+
+    # Privacy: delete all live responder points when the SOS session ends
+    db.query(models.GuardianLiveLocation).filter(
+        models.GuardianLiveLocation.session_id == session.id
+    ).delete(synchronize_session=False)
+    db.commit()
+    db.refresh(session)
 
     return schemas.SosSessionEndOut(
         id=session.id,
         active=session.active,
         ended_at=session.ended_at or datetime.datetime.utcnow(),
     )
+
+
+# ==================== RESPONDER DISTANCE / ETA (OSRM + HAVERSINE) ====================
+
+_OSRM_CACHE: Dict[Tuple[float, float, float, float], Tuple[float, float, int]] = {}
+_OSRM_CACHE_TTL_SEC = 20.0
+_OSRM_TIMEOUT_SEC = 8.0
+
+
+def _haversine_km(lat1: float, lng1: float, lat2: float, lng2: float) -> float:
+    r = 6371.0
+    p1 = math.radians(lat1)
+    p2 = math.radians(lat2)
+    dp = math.radians(lat2 - lat1)
+    dl = math.radians(lng2 - lng1)
+    a = math.sin(dp / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2
+    return r * 2 * math.atan2(math.sqrt(a), math.sqrt(1 - a))
+
+
+def _fetch_osrm_route(r_lat: float, r_lng: float, u_lat: float, u_lng: float) -> Tuple[float, int, bool]:
+    """Return (distance_km, eta_min, estimated). Uses 20s cache and Haversine 25 km/h fallback."""
+    key = (round(r_lat, 4), round(r_lng, 4), round(u_lat, 4), round(u_lng, 4))
+    now_mono = time.monotonic()
+    cached = _OSRM_CACHE.get(key)
+    if cached and (now_mono - cached[0]) < _OSRM_CACHE_TTL_SEC:
+        return cached[1], cached[2], False
+
+    url = (
+        f"https://router.project-osrm.org/route/v1/driving/"
+        f"{r_lng},{r_lat};{u_lng},{u_lat}?overview=false"
+    )
+    try:
+        req = urllib.request.Request(url, headers={"Accept": "application/json"})
+        with urllib.request.urlopen(req, timeout=_OSRM_TIMEOUT_SEC) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        routes = data.get("routes") or []
+        if routes:
+            dist_km = round(float(routes[0]["distance"]) / 1000.0, 2)
+            eta_min = max(1, int(math.ceil(float(routes[0]["duration"]) / 60.0)))
+            _OSRM_CACHE[key] = (now_mono, dist_km, eta_min)
+            return dist_km, eta_min, False
+    except Exception:
+        pass
+
+    dist_km = round(_haversine_km(r_lat, r_lng, u_lat, u_lng), 2)
+    eta_min = max(1, int(math.ceil((dist_km / 25.0) * 60.0)))
+    return dist_km, eta_min, True
+
+
+@router.get("/sos/session/{session_id}/responders", response_model=List[schemas.ResponderOut])
+def list_sos_responders(
+    session_id: str,
+    current_user: models.User = Depends(auth.get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Owner-only endpoint returning status, coordinates, and OSRM/Haversine ETA for each contact."""
+    session = db.query(models.SosSession).filter(models.SosSession.id == session_id).first()
+    if not session:
+        raise HTTPException(status_code=404, detail="SOS session not found")
+    if session.user_id != current_user.id:
+        raise HTTPException(status_code=403, detail="Not authorized to view responders for this session")
+
+    user_latest = _parse_latest(session.latest_json)
+    u_lat = user_latest.lat if user_latest else None
+    u_lng = user_latest.lng if user_latest else None
+
+    contacts = (
+        db.query(models.Contact)
+        .filter(models.Contact.user_id == current_user.id)
+        .all()
+    )
+
+    now = datetime.datetime.utcnow()
+    responders: List[schemas.ResponderOut] = []
+
+    for c in contacts:
+        invite = c.invite
+        devices = c.devices or []
+        device = devices[-1] if devices else None
+
+        status = "no_app"
+        r_lat: Optional[float] = None
+        r_lng: Optional[float] = None
+        r_ts: Optional[str] = None
+        age_sec: Optional[int] = None
+
+        if invite and invite.declined and not device:
+            status = "declined"
+        elif device:
+            if device.paused:
+                status = "paused"
+            else:
+                live_pt = (
+                    db.query(models.GuardianLiveLocation)
+                    .filter(
+                        models.GuardianLiveLocation.session_id == session.id,
+                        models.GuardianLiveLocation.device_id == device.id,
+                    )
+                    .order_by(models.GuardianLiveLocation.created_at.desc())
+                    .first()
+                )
+                if live_pt and (now - live_pt.created_at).total_seconds() <= 30:
+                    status = "responding"
+                    r_lat = live_pt.lat
+                    r_lng = live_pt.lng
+                    r_ts = live_pt.ts
+                    age_sec = max(0, int((now - live_pt.created_at).total_seconds()))
+                else:
+                    last_pt = device.last_location
+                    if last_pt:
+                        status = "last_known"
+                        r_lat = last_pt.lat
+                        r_lng = last_pt.lng
+                        r_ts = last_pt.ts
+                        age_sec = max(0, int((now - last_pt.updated_at).total_seconds()))
+                    else:
+                        status = "no_app"
+
+        dist_km: Optional[float] = None
+        eta_min: Optional[int] = None
+        estimated = False
+
+        if r_lat is not None and r_lng is not None and u_lat is not None and u_lng is not None:
+            dist_km, eta_min, estimated = _fetch_osrm_route(r_lat, r_lng, u_lat, u_lng)
+
+        responders.append(
+            schemas.ResponderOut(
+                contact_id=c.id,
+                name=c.name,
+                relationship=c.relationship_label,
+                phone=c.phone,
+                status=status,
+                lat=r_lat,
+                lng=r_lng,
+                ts=r_ts,
+                age_seconds=age_sec,
+                distance_km=dist_km,
+                eta_min=eta_min,
+                estimated=estimated,
+            )
+        )
+
+    responders.sort(
+        key=lambda r: (
+            0 if r.status == "responding" else 1,
+            r.eta_min if r.eta_min is not None else 10**9,
+        )
+    )
+    return responders
 
 
 @router.get("/sos/session/{session_id}", response_model=schemas.SosSessionOut)

@@ -37,6 +37,8 @@ class Contact(Base):
     relationship_label = Column(String, nullable=True)
 
     owner = relationship("User", back_populates="contacts")
+    invite = relationship("ContactInvite", back_populates="contact", uselist=False, cascade="all, delete-orphan")
+    devices = relationship("GuardianDevice", back_populates="contact", cascade="all, delete-orphan")
 
 
 class LocationPing(Base):
@@ -151,3 +153,73 @@ class SosSession(Base):
     trail_json = Column(Text, default="[]", nullable=False)
     started_at = Column(DateTime, default=datetime.datetime.utcnow, nullable=False)
     ended_at = Column(DateTime, nullable=True)
+
+    live_responders = relationship(
+        "GuardianLiveLocation", back_populates="session", cascade="all, delete-orphan"
+    )
+
+
+class ContactInvite(Base):
+    __tablename__ = "contact_invites"
+
+    id = Column(String, primary_key=True, default=gen_id)
+    contact_id = Column(String, ForeignKey("contacts.id", ondelete="CASCADE"), nullable=False, unique=True, index=True)
+    token = Column(String, unique=True, nullable=False, index=True)
+    code = Column(String, nullable=False, index=True)
+    consent = Column(Boolean, default=False, nullable=False)
+    declined = Column(Boolean, default=False, nullable=False)
+    used = Column(Boolean, default=False, nullable=False)
+    created_at = Column(DateTime, default=datetime.datetime.utcnow, nullable=False)
+    expires_at = Column(DateTime, nullable=False)
+    consented_at = Column(DateTime, nullable=True)
+
+    contact = relationship("Contact", back_populates="invite")
+
+
+class GuardianDevice(Base):
+    __tablename__ = "guardian_devices"
+
+    id = Column(String, primary_key=True, default=gen_id)
+    contact_id = Column(String, ForeignKey("contacts.id", ondelete="CASCADE"), nullable=False, index=True)
+    device_key = Column(String, unique=True, nullable=False, index=True)
+    device_name = Column(String, nullable=True, default="Guardian Phone")
+    paused = Column(Boolean, default=False, nullable=False)
+    paired_at = Column(DateTime, default=datetime.datetime.utcnow, nullable=False)
+
+    contact = relationship("Contact", back_populates="devices")
+    last_location = relationship(
+        "GuardianLastLocation", back_populates="device", uselist=False, cascade="all, delete-orphan"
+    )
+    live_locations = relationship(
+        "GuardianLiveLocation", back_populates="device", cascade="all, delete-orphan"
+    )
+
+
+class GuardianLastLocation(Base):
+    __tablename__ = "guardian_last_locations"
+
+    device_id = Column(String, ForeignKey("guardian_devices.id", ondelete="CASCADE"), primary_key=True)
+    lat = Column(Float, nullable=False)
+    lng = Column(Float, nullable=False)
+    accuracy = Column(Float, nullable=True)
+    battery = Column(Integer, nullable=True)
+    ts = Column(String, nullable=False)
+    updated_at = Column(DateTime, default=datetime.datetime.utcnow, nullable=False)
+
+    device = relationship("GuardianDevice", back_populates="last_location")
+
+
+class GuardianLiveLocation(Base):
+    __tablename__ = "guardian_live_locations"
+
+    id = Column(String, primary_key=True, default=gen_id)
+    session_id = Column(String, ForeignKey("sos_sessions.id", ondelete="CASCADE"), nullable=False, index=True)
+    device_id = Column(String, ForeignKey("guardian_devices.id", ondelete="CASCADE"), nullable=False, index=True)
+    lat = Column(Float, nullable=False)
+    lng = Column(Float, nullable=False)
+    accuracy = Column(Float, nullable=True)
+    ts = Column(String, nullable=False)
+    created_at = Column(DateTime, default=datetime.datetime.utcnow, nullable=False, index=True)
+
+    session = relationship("SosSession", back_populates="live_responders")
+    device = relationship("GuardianDevice", back_populates="live_locations")

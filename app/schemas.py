@@ -54,6 +54,9 @@ class ContactOut(BaseModel):
     name: str
     phone: str
     relationship: Optional[str] = None
+    invite_code: Optional[str] = None
+    invite_link: Optional[str] = None
+    status: str = "invited"
 
 
 class LocationIn(BaseModel):
@@ -263,3 +266,64 @@ class SosSessionEndOut(BaseModel):
     id: str
     active: bool
     ended_at: datetime.datetime
+
+
+# ==================== GUARDIAN CONSENT & RESPONDER TRACKING ====================
+
+
+class GuardianPairIn(BaseModel):
+    code: str
+    device_name: Optional[str] = "Guardian Phone"
+
+
+class GuardianPairOut(BaseModel):
+    device_key: str
+    user_name: str
+    relationship: Optional[str] = None
+
+
+class GuardianLocationIn(BaseModel):
+    lat: float
+    lng: float
+    accuracy: Optional[float] = None
+    ts: Optional[str] = None
+    battery: Optional[int] = None
+
+
+class GuardianStatusOut(BaseModel):
+    paired: bool
+    paused: bool
+    sos_active: bool
+    session_id: Optional[str] = None
+    user_name: str
+    poll_seconds: int
+    user_last_update_age_s: Optional[int] = None
+    user_last_lat: Optional[float] = None
+    user_last_lng: Optional[float] = None
+
+
+class GuardianLiveIn(BaseModel):
+    session_id: str
+    lat: float
+    lng: float
+    accuracy: Optional[float] = None
+    ts: Optional[str] = None
+
+
+class GuardianPauseIn(BaseModel):
+    paused: bool
+
+
+class ResponderOut(BaseModel):
+    contact_id: str
+    name: str
+    relationship: Optional[str] = None
+    phone: str
+    status: str  # responding | last_known | no_app | paused | declined
+    lat: Optional[float] = None
+    lng: Optional[float] = None
+    ts: Optional[str] = None
+    age_seconds: Optional[int] = None
+    distance_km: Optional[float] = None
+    eta_min: Optional[int] = None
+    estimated: bool = False

@@ -1,6 +1,6 @@
 import datetime
-from typing import Optional
-from pydantic import BaseModel, field_validator
+from typing import Any, Dict, List, Optional, Union
+from pydantic import BaseModel, ConfigDict, field_validator, model_validator
 
 
 class RegisterIn(BaseModel):
@@ -22,13 +22,12 @@ class TokenOut(BaseModel):
 
 
 class UserOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
     id: str
     name: str
     phone: str
     device_id: Optional[str] = None
-
-    class Config:
-        from_attributes = True
 
 
 class NameUpdateIn(BaseModel):
@@ -42,20 +41,19 @@ class ContactIn(BaseModel):
 
     @field_validator("name", "phone")
     @classmethod
-    def not_blank(cls, v):
+    def not_blank(cls, v: str) -> str:
         if not v or not v.strip():
             raise ValueError("must not be blank")
         return v.strip()
 
 
 class ContactOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
     id: str
     name: str
     phone: str
     relationship: Optional[str] = None
-
-    class Config:
-        from_attributes = True
 
 
 class LocationIn(BaseModel):
@@ -67,6 +65,8 @@ class LocationIn(BaseModel):
 
 
 class LocationOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
     id: str
     latitude: float
     longitude: float
@@ -74,9 +74,6 @@ class LocationOut(BaseModel):
     battery_pct: Optional[int] = None
     source: str
     created_at: datetime.datetime
-
-    class Config:
-        from_attributes = True
 
 
 class AlertIn(BaseModel):
@@ -86,6 +83,8 @@ class AlertIn(BaseModel):
 
 
 class AlertOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
     id: str
     type: str
     status: str
@@ -95,47 +94,172 @@ class AlertOut(BaseModel):
     created_at: datetime.datetime
     resolved_at: Optional[datetime.datetime] = None
 
-    class Config:
-        from_attributes = True
-
 
 class DevicePairIn(BaseModel):
     device_id: str
 
 
+# ==================== DRIVERS & RAPIDO RIDES ====================
+
+class DriverOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    name: str
+    phone: str
+    vehicle_type: str  # bike | auto | cab
+    vehicle_number: str
+    rating: float
+    lat: float
+    lng: float
+    status: str  # available | busy | offline
+    distance_km: Optional[float] = None
+
+
+class LocationPoint(BaseModel):
+    lat: float
+    lng: float
+    label: Optional[str] = None
+
+
+class VehicleEstimate(BaseModel):
+    fare: int
+    eta_minutes: int
+    vehicle_type: str
+    name: str
+    description: str
+
+
 class RideEstimateIn(BaseModel):
-    pickup_lat: float
-    pickup_lng: float
-    drop_lat: float
-    drop_lng: float
+    pickup_lat: Optional[float] = None
+    pickup_lng: Optional[float] = None
+    drop_lat: Optional[float] = None
+    drop_lng: Optional[float] = None
+    pickup: Optional[Union[LocationPoint, Dict[str, Any]]] = None
+    drop: Optional[Union[LocationPoint, Dict[str, Any]]] = None
+    vehicle_type: Optional[str] = "bike"
 
-
-class RideCreateIn(RideEstimateIn):
-    pickup_label: str
-    drop_label: str
+    @model_validator(mode="before")
+    @classmethod
+    def normalize_points(cls, values: Any) -> Any:
+        if not isinstance(values, dict):
+            return values
+        pickup = values.get("pickup")
+        if isinstance(pickup, dict):
+            values.setdefault("pickup_lat", pickup.get("lat"))
+            values.setdefault("pickup_lng", pickup.get("lng"))
+        drop = values.get("drop")
+        if isinstance(drop, dict):
+            values.setdefault("drop_lat", drop.get("lat"))
+            values.setdefault("drop_lng", drop.get("lng"))
+        return values
 
 
 class RideEstimateOut(BaseModel):
     distance_km: float
     est_fare: int
+    fare: Optional[int] = None
+    estimates: Optional[Dict[str, VehicleEstimate]] = None
+
+
+class RideRequestIn(RideEstimateIn):
+    pickup_label: Optional[str] = "Pickup location"
+    drop_label: Optional[str] = "Drop location"
+    vehicle_type: str = "bike"
+    is_sos: bool = False
+
+    @model_validator(mode="before")
+    @classmethod
+    def normalize_labels(cls, values: Any) -> Any:
+        if not isinstance(values, dict):
+            return values
+        pickup = values.get("pickup")
+        if isinstance(pickup, dict) and "label" in pickup:
+            values.setdefault("pickup_label", pickup.get("label"))
+        drop = values.get("drop")
+        if isinstance(drop, dict) and "label" in drop:
+            values.setdefault("drop_label", drop.get("label"))
+        return values
+
+
+class RideCreateIn(RideRequestIn):
+    pickup_label: str = "Pickup location"
+    drop_label: str = "Drop location"
+
+
+class RideStartIn(BaseModel):
+    otp: Optional[str] = None
 
 
 class RideOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
     id: str
     status: str
+    status_text: Optional[str] = None
+    user_id: Optional[str] = None
+    driver_id: Optional[str] = None
     pickup_lat: float
     pickup_lng: float
-    pickup_label: str
+    pickup_label: Optional[str] = None
     drop_lat: float
     drop_lng: float
-    drop_label: str
+    drop_label: Optional[str] = None
+    vehicle_type: Optional[str] = None
     distance_km: float
+    fare: Optional[float] = None
     est_fare: int
+    otp: Optional[str] = None
+    eta_minutes: Optional[int] = None
+    eta_sec: Optional[int] = None
+    driver: Optional[DriverOut] = None
     driver_name: Optional[str] = None
     vehicle_model: Optional[str] = None
     vehicle_color: Optional[str] = None
     plate: Optional[str] = None
     driver_lat: Optional[float] = None
     driver_lng: Optional[float] = None
-    eta_sec: Optional[int] = None
-    otp: Optional[str] = None
+    is_sos: Optional[bool] = False
+    requested_at: Optional[datetime.datetime] = None
+    completed_at: Optional[datetime.datetime] = None
+    cancelled_at: Optional[datetime.datetime] = None
+
+
+# ==================== LIVE SOS SESSION TRACKING ====================
+
+
+class SosLocationPoint(BaseModel):
+    lat: float
+    lng: float
+    accuracy: Optional[float] = None
+    ts: str
+
+
+class SosSessionLocationIn(BaseModel):
+    lat: float
+    lng: float
+    accuracy: Optional[float] = None
+    ts: Optional[str] = None
+
+
+class SosSessionCreateOut(BaseModel):
+    id: str
+    user_name: str
+    active: bool
+    started_at: datetime.datetime
+
+
+class SosSessionOut(BaseModel):
+    id: str
+    active: bool
+    user_name: str
+    latest: Optional[SosLocationPoint] = None
+    trail: List[SosLocationPoint] = []
+    started_at: datetime.datetime
+    ended_at: Optional[datetime.datetime] = None
+
+
+class SosSessionEndOut(BaseModel):
+    id: str
+    active: bool
+    ended_at: datetime.datetime

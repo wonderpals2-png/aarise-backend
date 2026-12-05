@@ -75,3 +75,32 @@ POST /location/device-ping?device_id=AARISE-ESP32-0001
 X-Device-Key: <AARISE_DEVICE_KEY>
 {"latitude": 17.385, "longitude": 78.4867, "battery_pct": 81}
 ```
+
+## Live SOS Tracking on Same Wi-Fi & Public HTTPS (ngrok)
+
+### 1. Start the server on all interfaces (`0.0.0.0`)
+```bash
+uvicorn app.main:app --host 0.0.0.0 --port 8000
+```
+
+### 2. Find your laptop's LAN IP
+- **Windows (PowerShell / CMD)**: run `ipconfig` and look for **IPv4 Address** under your Wi-Fi adapter (for example `192.168.1.24`).
+- **macOS / Linux**: run `ipconfig getifaddr en0` (macOS) or `hostname -I` (Linux).
+
+### 3. Open the tracking link from another phone (same Wi-Fi)
+1. Ensure both your laptop and the other phone are on the same Wi-Fi network (and allow port `8000` through Windows Firewall if prompted).
+2. Open the phone's browser and visit:
+   ```text
+   http://<YOUR_LAN_IP>:8000/track/<SESSION_ID>
+   ```
+   (No login required; updates automatically every 3 seconds.)
+
+### 4. Get an HTTPS public URL with ngrok (works anywhere)
+1. Install [ngrok](https://ngrok.com/download) and run:
+   ```bash
+   ngrok http 8000
+   ```
+2. Copy the `https://....ngrok-free.app` forwarding URL shown in the terminal and share:
+   ```text
+   https://<your-subdomain>.ngrok-free.app/track/<SESSION_ID>
+   ```

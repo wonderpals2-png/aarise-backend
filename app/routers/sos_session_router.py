@@ -6,6 +6,7 @@ survive server restarts while keeping setup zero-config.
 """
 import datetime
 import json
+import logging
 import math
 import secrets
 import time
@@ -20,6 +21,7 @@ from .. import auth, models, schemas
 from ..database import get_db
 
 router = APIRouter(tags=["sos-tracking"])
+_loc_logger = logging.getLogger("AARISE_LOC")
 
 MAX_TRAIL_POINTS = 500
 
@@ -121,6 +123,10 @@ def push_sos_location(
     session.trail_json = json.dumps(trail)
     db.commit()
     db.refresh(session)
+    _loc_logger.info(
+        "AARISE_LOC POST /sos/session/%s/location ts=%s lat=%s lng=%s acc=%s status=200",
+        session_id, ts, payload.lat, payload.lng, payload.accuracy,
+    )
 
     return schemas.SosSessionOut(
         id=session.id,
@@ -246,6 +252,7 @@ def list_sos_responders(
         r_lat: Optional[float] = None
         r_lng: Optional[float] = None
         r_ts: Optional[str] = None
+        r_updated_at: Optional[str] = None
         age_sec: Optional[int] = None
 
         if invite and invite.declined and not device:
@@ -263,11 +270,19 @@ def list_sos_responders(
                     .order_by(models.GuardianLiveLocation.created_at.desc())
                     .first()
                 )
-                if live_pt and (now - live_pt.created_at).total_seconds() <= 30:
+                if live_pt and (now - live_pt.created_at).total_seconds() < 10:
                     status = "responding"
                     r_lat = live_pt.lat
                     r_lng = live_pt.lng
                     r_ts = live_pt.ts
+                    r_updated_at = live_pt.created_at.isoformat() + "Z"
+                    age_sec = max(0, int((now - live_pt.created_at).total_seconds()))
+                elif live_pt:
+                    status = "last_known"
+                    r_lat = live_pt.lat
+                    r_lng = live_pt.lng
+                    r_ts = live_pt.ts
+                    r_updated_at = live_pt.created_at.isoformat() + "Z"
                     age_sec = max(0, int((now - live_pt.created_at).total_seconds()))
                 else:
                     last_pt = device.last_location
@@ -276,6 +291,7 @@ def list_sos_responders(
                         r_lat = last_pt.lat
                         r_lng = last_pt.lng
                         r_ts = last_pt.ts
+                        r_updated_at = last_pt.updated_at.isoformat() + "Z"
                         age_sec = max(0, int((now - last_pt.updated_at).total_seconds()))
                     else:
                         status = "no_app"
@@ -297,6 +313,7 @@ def list_sos_responders(
                 lat=r_lat,
                 lng=r_lng,
                 ts=r_ts,
+                updated_at=r_updated_at,
                 age_seconds=age_sec,
                 distance_km=dist_km,
                 eta_min=eta_min,
@@ -309,6 +326,10 @@ def list_sos_responders(
             0 if r.status == "responding" else 1,
             r.eta_min if r.eta_min is not None else 10**9,
         )
+    )
+    _loc_logger.info(
+        "AARISE_LOC GET /sos/session/%s/responders count=%d status=200",
+        session_id, len(responders),
     )
     return responders
 

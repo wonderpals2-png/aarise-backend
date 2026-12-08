@@ -9,6 +9,7 @@ Privacy rules:
 import datetime
 import html
 import json
+import logging
 import os
 import secrets
 from pathlib import Path
@@ -21,6 +22,7 @@ from .. import models, schemas
 from ..database import get_db
 
 router = APIRouter(tags=["guardian"])
+_loc_logger = logging.getLogger("AARISE_LOC")
 
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
 STATIC_DIR = BASE_DIR / "static"
@@ -135,6 +137,10 @@ def update_guardian_last_location(
             )
         )
     db.commit()
+    _loc_logger.info(
+        "AARISE_LOC POST /g/live session=%s device_id=%s ts=%s status=200",
+        session.id, device.id, ts,
+    )
     return {"ok": True}
 
 
@@ -253,6 +259,10 @@ def push_guardian_live_location(
         )
 
     db.commit()
+    _loc_logger.info(
+        "AARISE_LOC POST /g/live session=%s device_id=%s ts=%s status=200",
+        session.id, device.id, ts,
+    )
     return {"ok": True}
 
 

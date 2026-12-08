@@ -323,6 +323,7 @@ class ResponderOut(BaseModel):
     lat: Optional[float] = None
     lng: Optional[float] = None
     ts: Optional[str] = None
+    updated_at: Optional[str] = None
     age_seconds: Optional[int] = None
     distance_km: Optional[float] = None
     eta_min: Optional[int] = None

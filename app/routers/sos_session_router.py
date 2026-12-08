@@ -62,6 +62,19 @@ def create_sos_session(
     db: Session = Depends(get_db),
 ):
     """Create a new live SOS tracking session for the authenticated user."""
+    cur = datetime.datetime.utcnow()
+    prev_sessions = (
+        db.query(models.SosSession)
+        .filter(models.SosSession.user_id == current_user.id, models.SosSession.active.is_(True))
+        .all()
+    )
+    for prev in prev_sessions:
+        prev.active = False
+        prev.ended_at = prev.ended_at or cur
+        db.query(models.GuardianLiveLocation).filter(
+            models.GuardianLiveLocation.session_id == prev.id
+        ).delete(synchronize_session=False)
+
     session_id = _generate_session_token(db)
     session = models.SosSession(
         id=session_id,
@@ -70,7 +83,7 @@ def create_sos_session(
         active=True,
         latest_json=None,
         trail_json="[]",
-        started_at=datetime.datetime.utcnow(),
+        started_at=cur,
     )
     db.add(session)
     db.commit()

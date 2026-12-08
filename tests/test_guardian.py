@@ -374,6 +374,37 @@ def test_responders_ownership_sorting_and_osrm_mock_and_fallback(monkeypatch):
     assert fb_items[0]["eta_min"] > 0
 
 
+def test_stale_last_known_never_ranks_ahead_of_fresh_last_known():
+    client = TestClient(app)
+    headers = auth_headers(client, phone="+919876543299", name="Asha")
+    c_old = create_contact(client, headers, name="OldCloser", phone="+919000000011")
+    c_fresh = create_contact(client, headers, name="FreshFarther", phone="+919000000012")
+
+    k_old = client.post("/g/pair", json={"code": c_old["invite_code"]}).json()["device_key"]
+    k_fresh = client.post("/g/pair", json={"code": c_fresh["invite_code"]}).json()["device_key"]
+
+    # OldCloser is right next to user, FreshFarther is ~3km away
+    assert client.post("/g/location", headers={"X-Device-Key": k_old}, json={"lat": 12.971, "lng": 77.591}).status_code == 200
+    assert client.post("/g/location", headers={"X-Device-Key": k_fresh}, json={"lat": 12.945, "lng": 77.590}).status_code == 200
+
+    # Backdate OldCloser's updated_at by 2 hours
+    db = SessionLocal()
+    try:
+        old_dev = db.query(models.GuardianDevice).filter(models.GuardianDevice.device_key == k_old).first()
+        old_dev.last_location.updated_at = datetime.datetime.utcnow() - datetime.timedelta(hours=2)
+        db.commit()
+    finally:
+        db.close()
+
+    sos = client.post("/sos/session", headers=headers).json()
+    client.post(f"/sos/session/{sos['id']}/location", headers=headers, json={"lat": 12.97, "lng": 77.59})
+
+    res = client.get(f"/sos/session/{sos['id']}/responders", headers=headers)
+    assert res.status_code == 200
+    names = [r["name"] for r in res.json()]
+    assert names.index("FreshFarther") < names.index("OldCloser")
+
+
 def test_lazy_invite_creation_for_legacy_contacts():
     client = TestClient(app)
     headers = auth_headers(client, phone="+919876543219", name="LegacyUser")

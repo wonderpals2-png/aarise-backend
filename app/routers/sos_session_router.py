@@ -321,12 +321,24 @@ def list_sos_responders(
             )
         )
 
-    responders.sort(
-        key=lambda r: (
-            0 if r.status == "responding" else 1,
+    _FRESH_LAST_KNOWN_SEC = 15 * 60
+
+    def _responder_sort_key(r: schemas.ResponderOut):
+        if r.status == "responding":
+            tier = 0
+        elif r.status == "last_known" and r.age_seconds is not None and r.age_seconds <= _FRESH_LAST_KNOWN_SEC:
+            tier = 1
+        elif r.status == "last_known":
+            tier = 2
+        else:
+            tier = 3
+        return (
+            tier,
             r.eta_min if r.eta_min is not None else 10**9,
+            r.distance_km if r.distance_km is not None else 10**9,
         )
-    )
+
+    responders.sort(key=_responder_sort_key)
     _loc_logger.info(
         "AARISE_LOC GET /sos/session/%s/responders count=%d status=200",
         session_id, len(responders),

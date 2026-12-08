@@ -406,6 +406,7 @@ def _handle_request_ride(payload: schemas.RideRequestIn, current_user: models.Us
     db.add(ride)
     db.commit()
     db.refresh(ride)
+    print(f"[GetMeHome] POST /rides/request ride_id={ride.id} is_sos={payload.is_sos}")
 
     return _ride_view(ride, db, now())
 

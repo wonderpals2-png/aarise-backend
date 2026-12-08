@@ -138,8 +138,8 @@ def update_guardian_last_location(
         )
     db.commit()
     _loc_logger.info(
-        "AARISE_LOC POST /g/live session=%s device_id=%s ts=%s status=200",
-        session.id, device.id, ts,
+        "AARISE_LOC POST /g/location device_id=%s ts=%s status=200",
+        device.id, ts,
     )
     return {"ok": True}
 

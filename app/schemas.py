@@ -328,3 +328,79 @@ class ResponderOut(BaseModel):
     distance_km: Optional[float] = None
     eta_min: Optional[int] = None
     estimated: bool = False
+
+
+# ==================== PUBLIC RIDE SHARE ====================
+
+
+class RideSharePoint(BaseModel):
+    lat: float
+    lng: float
+    ts: str
+
+
+class RideSharePlace(BaseModel):
+    lat: Optional[float] = None
+    lng: Optional[float] = None
+    label: Optional[str] = None
+
+
+class RideShareCreateIn(BaseModel):
+    ride_id: Optional[str] = None
+    status: Optional[str] = "requested"
+    status_text: Optional[str] = None
+    driver_name: Optional[str] = None
+    vehicle_type: Optional[str] = None
+    vehicle_number: Optional[str] = None
+    vehicle_model: Optional[str] = None
+    vehicle_color: Optional[str] = None
+    pickup: Optional[RideSharePlace] = None
+    drop: Optional[RideSharePlace] = None
+    eta_minutes: Optional[int] = None
+    planned_route: Optional[List[List[float]]] = None
+    is_simulated: bool = False
+    is_sos: bool = False
+
+
+class RideShareLocationIn(BaseModel):
+    lat: float
+    lng: float
+    ts: Optional[str] = None
+    status: Optional[str] = None
+    status_text: Optional[str] = None
+    eta_minutes: Optional[int] = None
+
+
+class RideShareEndIn(BaseModel):
+    status: Optional[str] = None
+
+
+class RideShareCreateOut(BaseModel):
+    token: str
+    share_url: str
+    active: bool
+    is_sos: bool
+    expires_at: datetime.datetime
+
+
+class RideSharePublicOut(BaseModel):
+    rider_name: str
+    active: bool
+    status: str
+    status_text: Optional[str] = None
+    driver_name: Optional[str] = None
+    vehicle_type: Optional[str] = None
+    vehicle_number: Optional[str] = None
+    vehicle_model: Optional[str] = None
+    vehicle_color: Optional[str] = None
+    pickup: Optional[RideSharePlace] = None
+    drop: Optional[RideSharePlace] = None
+    eta_minutes: Optional[int] = None
+    planned_route: List[List[float]] = []
+    trail: List[RideSharePoint] = []
+    latest: Optional[RideSharePoint] = None
+    is_simulated: bool = False
+    is_sos: bool = False
+    sos_triggered_at: Optional[datetime.datetime] = None
+    ended_at: Optional[datetime.datetime] = None
+    expires_at: datetime.datetime

@@ -4,7 +4,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from . import models
 from .database import engine
 from .seed import ensure_seeded
-from .routers import auth_router, contacts_router, location_router, alerts_router, ride_router, sos_session_router, guardian_router
+from .routers import auth_router, contacts_router, location_router, alerts_router, ride_router, ride_share_router, sos_session_router, guardian_router
 
 models.Base.metadata.create_all(bind=engine)
 ensure_seeded()
@@ -27,6 +27,7 @@ app.include_router(contacts_router.router)
 app.include_router(location_router.router)
 app.include_router(alerts_router.router)
 app.include_router(ride_router.router)
+app.include_router(ride_share_router.router)
 app.include_router(sos_session_router.router)
 app.include_router(guardian_router.router)
 

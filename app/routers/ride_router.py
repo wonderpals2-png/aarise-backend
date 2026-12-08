@@ -174,6 +174,8 @@ def _ride_view(ride: models.Ride, db: Session, current_time: datetime.datetime) 
                 driver.status = "available"
                 driver.lat = ride.drop_lat
                 driver.lng = ride.drop_lng
+        from .ride_share_router import end_ride_shares_for_ride
+        end_ride_shares_for_ride(db, ride.id, "completed", current_time)
         db.commit()
         db.refresh(ride)
 
@@ -527,7 +529,25 @@ def cancel_ride(
             driver = db.query(models.Driver).filter(models.Driver.id == ride.driver_id).first()
             if driver:
                 driver.status = "available"
+        from .ride_share_router import end_ride_shares_for_ride
+        end_ride_shares_for_ride(db, ride.id, "cancelled", ride.cancelled_at)
         db.commit()
         db.refresh(ride)
 
+    return _ride_view(ride, db, now())
+
+
+@router.post("/rides/{ride_id}/sos", response_model=schemas.RideOut)
+def trigger_ride_sos(
+    ride_id: str,
+    current_user: models.User = Depends(auth.get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Marks an active ride as SOS and switches any linked ride share to emergency view."""
+    ride = _get_owned_ride(ride_id, current_user, db)
+    ride.is_sos = True
+    from .ride_share_router import mark_ride_shares_sos_for_ride
+    mark_ride_shares_sos_for_ride(db, ride.id, now())
+    db.commit()
+    db.refresh(ride)
     return _ride_view(ride, db, now())

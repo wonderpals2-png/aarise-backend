@@ -223,3 +223,38 @@ class GuardianLiveLocation(Base):
 
     session = relationship("SosSession", back_populates="live_responders")
     device = relationship("GuardianDevice", back_populates="live_locations")
+
+
+class RideShare(Base):
+    """Public ride-share link scoped to a single ride with automatic expiry."""
+
+    __tablename__ = "ride_shares"
+
+    token = Column(String, primary_key=True, index=True)
+    ride_id = Column(String, ForeignKey("rides.id", ondelete="CASCADE"), nullable=True, index=True)
+    user_id = Column(String, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    rider_name = Column(String, nullable=False)
+    status = Column(String, default="requested", nullable=False)
+    status_text = Column(String, nullable=True)
+    driver_name = Column(String, nullable=True)
+    vehicle_type = Column(String, nullable=True)
+    vehicle_number = Column(String, nullable=True)
+    vehicle_model = Column(String, nullable=True)
+    vehicle_color = Column(String, nullable=True)
+    pickup_lat = Column(Float, nullable=True)
+    pickup_lng = Column(Float, nullable=True)
+    pickup_label = Column(String, nullable=True)
+    drop_lat = Column(Float, nullable=True)
+    drop_lng = Column(Float, nullable=True)
+    drop_label = Column(String, nullable=True)
+    eta_minutes = Column(Integer, nullable=True)
+    planned_route_json = Column(Text, default="[]", nullable=False)
+    trail_json = Column(Text, default="[]", nullable=False)
+    latest_json = Column(Text, nullable=True)
+    is_simulated = Column(Boolean, default=False, nullable=False)
+    is_sos = Column(Boolean, default=False, nullable=False)
+    sos_triggered_at = Column(DateTime, nullable=True)
+    active = Column(Boolean, default=True, nullable=False)
+    created_at = Column(DateTime, default=datetime.datetime.utcnow, nullable=False)
+    ended_at = Column(DateTime, nullable=True)
+    expires_at = Column(DateTime, nullable=False)

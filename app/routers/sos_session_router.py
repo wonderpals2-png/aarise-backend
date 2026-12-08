@@ -246,7 +246,10 @@ def list_sos_responders(
     for c in contacts:
         invite = c.invite
         devices = c.devices or []
-        device = devices[-1] if devices else None
+        # A contact can have more than one Guardian device after a reinstall or
+        # phone change.  Do not rely on relationship order here: it is not a
+        # reliable indicator of the device that is currently sending updates.
+        active_devices = [device for device in devices if not device.paused]
 
         status = "no_app"
         r_lat: Optional[float] = None
@@ -255,46 +258,51 @@ def list_sos_responders(
         r_updated_at: Optional[str] = None
         age_sec: Optional[int] = None
 
-        if invite and invite.declined and not device:
+        if invite and invite.declined and not devices:
             status = "declined"
-        elif device:
-            if device.paused:
-                status = "paused"
+        elif devices and not active_devices:
+            status = "paused"
+        elif active_devices:
+            active_device_ids = [device.id for device in active_devices]
+            live_pt = (
+                db.query(models.GuardianLiveLocation)
+                .filter(
+                    models.GuardianLiveLocation.session_id == session.id,
+                    models.GuardianLiveLocation.device_id.in_(active_device_ids),
+                )
+                .order_by(models.GuardianLiveLocation.created_at.desc())
+                .first()
+            )
+            if live_pt and (now - live_pt.created_at).total_seconds() < 10:
+                status = "responding"
+                r_lat = live_pt.lat
+                r_lng = live_pt.lng
+                r_ts = live_pt.ts
+                r_updated_at = live_pt.created_at.isoformat() + "Z"
+                age_sec = max(0, int((now - live_pt.created_at).total_seconds()))
+            elif live_pt:
+                status = "last_known"
+                r_lat = live_pt.lat
+                r_lng = live_pt.lng
+                r_ts = live_pt.ts
+                r_updated_at = live_pt.created_at.isoformat() + "Z"
+                age_sec = max(0, int((now - live_pt.created_at).total_seconds()))
             else:
-                live_pt = (
-                    db.query(models.GuardianLiveLocation)
-                    .filter(
-                        models.GuardianLiveLocation.session_id == session.id,
-                        models.GuardianLiveLocation.device_id == device.id,
-                    )
-                    .order_by(models.GuardianLiveLocation.created_at.desc())
+                last_pt = (
+                    db.query(models.GuardianLastLocation)
+                    .filter(models.GuardianLastLocation.device_id.in_(active_device_ids))
+                    .order_by(models.GuardianLastLocation.updated_at.desc())
                     .first()
                 )
-                if live_pt and (now - live_pt.created_at).total_seconds() < 10:
-                    status = "responding"
-                    r_lat = live_pt.lat
-                    r_lng = live_pt.lng
-                    r_ts = live_pt.ts
-                    r_updated_at = live_pt.created_at.isoformat() + "Z"
-                    age_sec = max(0, int((now - live_pt.created_at).total_seconds()))
-                elif live_pt:
+                if last_pt:
                     status = "last_known"
-                    r_lat = live_pt.lat
-                    r_lng = live_pt.lng
-                    r_ts = live_pt.ts
-                    r_updated_at = live_pt.created_at.isoformat() + "Z"
-                    age_sec = max(0, int((now - live_pt.created_at).total_seconds()))
+                    r_lat = last_pt.lat
+                    r_lng = last_pt.lng
+                    r_ts = last_pt.ts
+                    r_updated_at = last_pt.updated_at.isoformat() + "Z"
+                    age_sec = max(0, int((now - last_pt.updated_at).total_seconds()))
                 else:
-                    last_pt = device.last_location
-                    if last_pt:
-                        status = "last_known"
-                        r_lat = last_pt.lat
-                        r_lng = last_pt.lng
-                        r_ts = last_pt.ts
-                        r_updated_at = last_pt.updated_at.isoformat() + "Z"
-                        age_sec = max(0, int((now - last_pt.updated_at).total_seconds()))
-                    else:
-                        status = "no_app"
+                    status = "no_app"
 
         dist_km: Optional[float] = None
         eta_min: Optional[int] = None

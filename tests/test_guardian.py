@@ -374,6 +374,56 @@ def test_responders_ownership_sorting_and_osrm_mock_and_fallback(monkeypatch):
     assert fb_items[0]["eta_min"] > 0
 
 
+def test_responders_use_live_location_from_any_active_device_for_contact():
+    client = TestClient(app)
+    headers = auth_headers(client, phone="+919876543298", name="Asha")
+    contact = create_contact(client, headers, name="Mom", phone="+919000000010")
+
+    first_key = client.post(
+        "/g/pair", json={"code": contact["invite_code"], "device_name": "Old phone"}
+    ).json()["device_key"]
+
+    # Model a second active device left behind by a reinstall. The responder
+    # endpoint must use the device that has the current live SOS point, not an
+    # arbitrary item from Contact.devices.
+    db = SessionLocal()
+    try:
+        first_device = (
+            db.query(models.GuardianDevice)
+            .filter(models.GuardianDevice.device_key == first_key)
+            .first()
+        )
+        second_device = models.GuardianDevice(
+            contact_id=first_device.contact_id,
+            device_key="second-active-device-key",
+            device_name="Current phone",
+            paused=False,
+            paired_at=datetime.datetime.utcnow() + datetime.timedelta(seconds=1),
+        )
+        db.add(second_device)
+        db.commit()
+    finally:
+        db.close()
+
+    sos = client.post("/sos/session", headers=headers).json()
+    assert client.post(
+        f"/sos/session/{sos['id']}/location",
+        headers=headers,
+        json={"lat": 12.9716, "lng": 77.5946},
+    ).status_code == 200
+    assert client.post(
+        "/g/live",
+        headers={"X-Device-Key": "second-active-device-key"},
+        json={"session_id": sos["id"], "lat": 12.97, "lng": 77.595},
+    ).status_code == 200
+
+    responder = client.get(f"/sos/session/{sos['id']}/responders", headers=headers).json()[0]
+    assert responder["status"] == "responding"
+    assert responder["lat"] == pytest.approx(12.97)
+    assert responder["lng"] == pytest.approx(77.595)
+    assert responder["eta_min"] is not None
+
+
 def test_stale_last_known_never_ranks_ahead_of_fresh_last_known():
     client = TestClient(app)
     headers = auth_headers(client, phone="+919876543299", name="Asha")
